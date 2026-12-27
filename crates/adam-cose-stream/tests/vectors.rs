@@ -92,6 +92,9 @@ fn key_of(file: &J, name: &str) -> Key {
 fn expect(media_type: &str) -> Expect<'_> {
     Expect {
         media_type,
+        audience: "",
+        query: None,
+        contract: None,
         method: "PUT",
         path: "/upload/golden",
         now: NOW,

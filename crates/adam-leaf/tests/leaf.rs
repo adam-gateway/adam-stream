@@ -197,6 +197,9 @@ async fn a_signed_message_verifies_under_the_leafs_key() {
             &verifying,
             &Expect {
                 media_type: &media,
+                audience: "",
+                query: None,
+                contract: None,
                 method: "POST",
                 path: "/rpc/procedure.sendMessage",
                 now: Timestamp::now().as_second(),

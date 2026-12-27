@@ -145,6 +145,9 @@ pub struct ReqView<'a> {
     pub stream_header: Option<&'a str>,
     /// `Content-Type`.
     pub content_type: Option<&'a str>,
+    /// `Cratestack-Contract`, which the short form of a signed body signs (ADR-0006). The caller refuses a request that has it
+    /// twice.
+    pub contract: Option<&'a str>,
     /// Whether a body follows.
     pub has_body: bool,
     /// The declared length, if the client gave one.
@@ -264,6 +267,9 @@ pub enum Plan {
 /// A single message waiting for its body: the media type is checked, the message itself is not read yet.
 pub struct PendingMessage {
     media_type: String,
+    audience: String,
+    query: Option<String>,
+    contract: Option<String>,
     method: String,
     path: String,
     max_body: u64,
@@ -908,7 +914,13 @@ impl Verifier {
         let now = self.clock.now();
         let Verified::Stream(hdr) = incoming.verify(
             &record.key,
-            &expect(v, now, self.limits.max_stream_lifetime, policy.max_stream),
+            &expect(
+                v,
+                policy.audience,
+                now,
+                self.limits.max_stream_lifetime,
+                policy.max_stream,
+            ),
         )?
         else {
             return Err(Reason::Malformed);
@@ -933,11 +945,20 @@ fn check_media_type(content_type: Option<&str>) -> Result<(), Reason> {
 }
 
 /// What the request says, for the codec's checks against the signed claims.
-fn expect<'a>(v: &ReqView<'a>, now: i64, max_lifetime: i64, max_total: u64) -> Expect<'a> {
+fn expect<'a>(
+    v: &ReqView<'a>,
+    audience: &'a str,
+    now: i64,
+    max_lifetime: i64,
+    max_total: u64,
+) -> Expect<'a> {
     Expect {
         media_type: v.content_type.unwrap_or(""),
+        audience,
         method: v.method,
         path: v.path,
+        query: v.query,
+        contract: v.contract,
         now,
         max_lifetime,
         max_total,
@@ -956,8 +977,11 @@ fn admit_message(v: &ReqView<'_>, policy: &Policy<'_>) -> Result<Plan, Reason> {
     }
     Ok(Plan::Message(Box::new(PendingMessage {
         media_type: v.content_type.unwrap_or("").to_owned(),
+        audience: policy.audience.to_owned(),
         method: v.method.to_owned(),
         path: v.path.to_owned(),
+        query: v.query.map(str::to_owned),
+        contract: v.contract.map(str::to_owned),
         max_body: policy.max_body,
         max,
     })))
@@ -985,7 +1009,8 @@ impl PendingMessage {
             method: &self.method,
             addr: None,
             path: &self.path,
-            query: None,
+            query: self.query.as_deref(),
+            contract: self.contract.as_deref(),
             request_signature: None,
             stream_header: None,
             content_type: Some(&self.media_type),
@@ -996,6 +1021,7 @@ impl PendingMessage {
             &record.key,
             &expect(
                 &view,
+                &self.audience,
                 now,
                 verifier.limits.max_stream_lifetime,
                 self.max_body,

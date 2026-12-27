@@ -26,6 +26,15 @@ claims are those of the stream header without `-2`. The signature covers the pro
 
 A receiver tells the forms apart by the first item: a map is a stream, an array is a single message (`Incoming::parse`).
 
+**The short form** of both ([ADR-0006](../../docs/adr/0006-a-short-form-signs-the-request-without-repeating-it.md)) has the
+protected header `{4: kid, 15: {4: exp, 7: nonce, -6: type}}`. It signs the audience, method, path, query and
+`Cratestack-Contract` header as external data and does not send them. A message adds 102 bytes instead of 226. Write it with
+`encode_short_message_with` or `StreamEncoder::start_short`; `Incoming` reads both forms. Send it only to verifiers that read
+it. A packed body travels only in it.
+
+**Features**: `verify` (default) checks signatures, on aws-lc-rs. For a client in a browser, use `default-features = false`
+with `sha2`.
+
 **`StreamConfig` labels** (a deterministic CBOR map; unknown labels are ignored, a known label with a bad value is an error):
 
 | Label | Name | Value |

@@ -5,9 +5,13 @@
 //! A **single message** is one `COSE_Sign1` with the body attached and the config in its protected header. [`Incoming`]
 //! tells them apart by the first item. [`HeaderItem`] and [`StreamHeader`] decide on a stream's head alone; [`StreamBody`]
 //! takes bytes as they arrive and returns only chunks that verified; [`StreamEncoder`], [`encode_stream`] and
-//! [`encode_message`] write what a client sends. An answer is unsigned: [`encode_answer_head`] writes its item 0, the
+//! [`encode_message`] write what a client sends. Both have a **short form** that signs the request around the body without
+//! repeating it ([`short`]). An answer is unsigned: [`encode_answer_head`] writes its item 0, the
 //! [`AnswerConfig`] that states the server's choice, and [`AnswerDecoder`] reads it back and passes the rest through. The vectors of `vectors/cose-signatures/forms.json` are this crate's
 //! tests.
+
+// without `verify` the reading half has no caller: only what a client writes, and the answer, is used
+#![cfg_attr(not(feature = "verify"), allow(dead_code, unused_imports))]
 
 mod answer;
 pub mod cbor;
@@ -18,21 +22,28 @@ mod error;
 mod key;
 mod media_type;
 mod message;
+pub mod short;
 
 pub use answer::{AnswerConfig, AnswerDecoder, MAX_ANSWER_CONFIG, Pushed, encode_answer_head};
 pub use config::{
     Dict, Keys, Kind, L_ACCEPT_DICTS, L_ACCEPT_KEYS, L_ACT_AS, L_CHUNK, L_DICT_ID, L_DICT_VERSION,
     L_KEYS, L_KIND, L_MODE, MAX_ACT_AS, StreamConfig, is_account_id,
 };
+#[cfg(feature = "verify")]
+pub use decode::StreamBody;
 pub use decode::{
     Alg, Expect, HeaderItem, KID_LEN, LABEL_CHAIN_HASH, LABEL_CONFIG_HASH, MAX_HEADER_B64,
-    MEDIA_TYPE, Mode, StreamBody, StreamHeader,
+    MEDIA_TYPE, Mode, StreamHeader,
 };
-pub use encode::{Encoded, Params, StreamEncoder, encode_stream, encode_stream_with};
+pub use encode::{
+    Encoded, Params, StreamEncoder, encode_short_stream, encode_stream, encode_stream_with,
+};
 pub use error::{Class, Error};
 pub use key::{Key, sha256, to_be_signed};
 pub use media_type::{MediaType, MediaTypeError};
 pub use message::{
     EncodedMessage, Form, Incoming, LABEL_MESSAGE_CLAIMS, LABEL_MESSAGE_CONFIG, Message,
-    MessageItem, Verified, encode_message, encode_message_with,
+    MessageItem, Verified, encode_message, encode_message_with, encode_short_message,
+    encode_short_message_with,
 };
+pub use short::{Context, SHORT_NONCE_LEN, ShortParams};

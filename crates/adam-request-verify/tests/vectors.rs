@@ -108,6 +108,7 @@ async fn decide(case: &J) -> Result<(), Reason> {
         request_signature: Some(signature),
         stream_header: None,
         content_type: None,
+        contract: None,
         has_body: !body.is_empty(),
         content_length: Some(body.len() as u64),
     };
@@ -211,6 +212,7 @@ async fn a_revoked_kid_or_person_is_refused_at_once() {
         request_signature: case["headers"]["Request-Signature"].as_str(),
         stream_header: None,
         content_type: None,
+        contract: None,
         has_body: true,
         content_length: Some(body.len() as u64),
     };
@@ -280,6 +282,7 @@ async fn run_case(forms: &J, case: &J, piece: usize, now: i64) -> Result<Vec<u8>
         request_signature: None,
         stream_header: header,
         content_type: case["media_type"].as_str(),
+        contract: None,
         has_body: true,
         content_length: Some(body.len() as u64),
     };
@@ -414,6 +417,7 @@ async fn a_published_key_is_refused_even_when_it_is_sealed() {
         request_signature: case["headers"]["Request-Signature"].as_str(),
         stream_header: None,
         content_type: None,
+        contract: None,
         has_body: false,
         content_length: None,
     };

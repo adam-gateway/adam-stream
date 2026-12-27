@@ -1,16 +1,16 @@
 //! The encoder: the bytes a client sends. The caller signs; this crate never holds a private key.
 
-use std::convert::Infallible;
 use std::future::Future;
-use std::task::{Context, Poll, Waker};
 
 use ciborium::Value;
 
 use crate::cbor::{bytes, encode as cbor, int, text};
-use crate::config::StreamConfig;
+use crate::config::{Kind, StreamConfig};
 use crate::decode::{Alg, KID_LEN, LABEL_CHAIN_HASH, LABEL_CONFIG_HASH, Mode};
 use crate::key::{sha256, to_be_signed};
 use crate::media_type::MediaType;
+use crate::message::ready;
+use crate::short::{SHORT_NONCE_LEN, ShortParams, external_aad, protected};
 
 /// What a stream or a single message says about itself.
 pub struct Params<'a> {
@@ -71,7 +71,7 @@ pub(crate) fn claims(p: &Params<'_>, nonce: &[u8; 16], sid: Option<&[u8; 16]>) -
 /// The header holds no length and no digest, so nothing about the data has to be known up front. This crate has no
 /// runtime: the futures are the caller's to drive.
 pub struct StreamEncoder {
-    sid: [u8; 16],
+    sid: Vec<u8>,
     chunk: usize,
     header_hash: Vec<u8>,
     prev: Vec<u8>,
@@ -121,6 +121,49 @@ impl StreamEncoder {
             bytes(&sig),
         ]))
         .expect("header item");
+        Ok(Self::after(sid.to_vec(), chunk, item0, item1))
+    }
+
+    /// [`StreamEncoder::start`] in the short form ([`crate::short`]): item 0 holds the chunk size and the kind, and item 1
+    /// signs it with the request. The chunks are signed as in the long form. Send it only to a verifier that reads the
+    /// short form: an older one refuses it as malformed.
+    ///
+    /// # Errors
+    /// The error `sign` returns.
+    ///
+    /// # Panics
+    /// If the chunk size is zero.
+    pub async fn start_short<S, Fut, E>(
+        sign: &mut S,
+        kid: [u8; KID_LEN],
+        nonce: [u8; SHORT_NONCE_LEN],
+        p: &ShortParams<'_>,
+        chunk: usize,
+        kind: Kind,
+    ) -> Result<(Self, Vec<u8>), E>
+    where
+        S: FnMut(Vec<u8>) -> Fut,
+        Fut: Future<Output = Result<Vec<u8>, E>>,
+    {
+        assert!(chunk > 0, "a chunk holds at least one byte");
+        let mut config = StreamConfig::new(chunk);
+        config.kind = kind;
+        let item0 = config.encode();
+        let prot = protected(&kid, &nonce, p.exp, p.content_type);
+        let aad = external_aad(p.alg.cose(), &p.context, Some(&item0));
+        let sig = sign(to_be_signed(&prot, &aad, &[])).await?;
+        let item1 = cbor(&Value::Array(vec![
+            bytes(&prot),
+            Value::Map(Vec::new()),
+            bytes(&[]),
+            bytes(&sig),
+        ]))
+        .expect("header item");
+        Ok(Self::after(nonce.to_vec(), chunk, item0, item1))
+    }
+
+    /// The encoder after its head, and the head.
+    fn after(sid: Vec<u8>, chunk: usize, item0: Vec<u8>, item1: Vec<u8>) -> (Self, Vec<u8>) {
         let header_hash = sha256(&item1);
         let mut head = item0;
         head.extend(item1);
@@ -133,7 +176,7 @@ impl StreamEncoder {
             sent: 0,
             buf: Vec::new(),
         };
-        Ok((encoder, head))
+        (encoder, head)
     }
 
     /// The media type to send as `Content-Type`, the same for both forms.
@@ -188,7 +231,7 @@ impl StreamEncoder {
         Fut: Future<Output = Result<Vec<u8>, E>>,
     {
         self.sent += piece.len() as u64;
-        let mut pl = self.sid.to_vec();
+        let mut pl = self.sid.clone();
         pl.extend(self.idx.to_be_bytes());
         pl.push(u8::from(fin));
         pl.extend(&self.prev);
@@ -266,20 +309,43 @@ pub fn encode_stream(
     p: &Params<'_>,
     data: &[u8],
 ) -> Encoded {
-    let future = encode_stream_with(
-        |m: Vec<u8>| std::future::ready(Ok::<_, Infallible>(sign(&m))),
+    ready(encode_stream_with(
+        |m: Vec<u8>| std::future::ready(Ok(sign(&m))),
         kid,
         nonce,
         sid,
         p,
         data,
-    );
-    let mut future = std::pin::pin!(future);
-    let mut cx = Context::from_waker(Waker::noop());
-    match future.as_mut().poll(&mut cx) {
-        Poll::Ready(Ok(encoded)) => encoded,
-        // a signer that answers at once never pends, and `Infallible` never errs
-        Poll::Ready(Err(never)) => match never {},
-        Poll::Pending => unreachable!("every signature is ready"),
-    }
+    ))
+}
+
+/// Encode `data` as a stream in the short form with a signer that answers at once: [`StreamEncoder::start_short`], then the
+/// chunks. For a body that is not all in memory, use the encoder.
+///
+/// # Panics
+/// If the chunk size is zero.
+pub fn encode_short_stream(
+    sign: &dyn Fn(&[u8]) -> Vec<u8>,
+    kid: [u8; KID_LEN],
+    nonce: [u8; SHORT_NONCE_LEN],
+    p: &ShortParams<'_>,
+    chunk: usize,
+    kind: Kind,
+    data: &[u8],
+) -> Encoded {
+    ready(async {
+        let mut sign = |m: Vec<u8>| std::future::ready(Ok::<_, std::convert::Infallible>(sign(&m)));
+        let (mut enc, header) =
+            StreamEncoder::start_short(&mut sign, kid, nonce, p, chunk, kind).await?;
+        let mut body = header.clone();
+        for item in enc.push(&mut sign, data).await? {
+            body.extend(item);
+        }
+        body.extend(enc.finish(&mut sign).await?);
+        Ok(Encoded {
+            header,
+            media_type: StreamEncoder::media_type().to_string(),
+            body,
+        })
+    })
 }
