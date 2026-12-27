@@ -1,0 +1,68 @@
+{
+  "cases": [
+    {
+      "body": "hFgfogRI7e3t7e3t7e0PowQaav2G_AdIBQUFBQUFBQUlAqBDoQABWEA6ujVGqgKYsyvw8coT74pO6Z2-SdvvuP448jFiEydoAhvG2tX6BDkD5ptbtcG0lwpVQcsOKKpdqkH4kzt5KrwD",
+      "content_type": "application/vnd.cratestack.compact+cbor",
+      "data": "oQAB",
+      "form": "message",
+      "id": "message_compact"
+    },
+    {
+      "body": "owEYIAIBAwKEWB-iBEjt7e3t7e3t7Q-jBBpq_Yb8B0gFBQUFBQUFBSUCoEBYQFHzF8PePKekNSvzyrg5htLLss6PO7bu2IclmB6buMXxMXC5kKnYXF8IhhItFV-V0kzfQaEnUmHeU8vldkN-_gmEAPRYIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fWEDoxBY7XQdQmtUMP7rycLXGH1bDR2KhyyCw_yXcg4HWTaKQq9PIJ7uR71ZzuZebgSa0ufVI7iFsZJhRmyz1sBsFhAH0WCAgISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P1hAX0G9OSPRNIlaA1PhEiTMERpB6dBZcs61QptByW54X1BsYYtsR42YqjjN5J0cZ08fmuqpQ7C0Sj-6bZvc1p1rAYQC9UZAQUJDREVYQK9V_d8GcxNotFbVKWCg65q38QkgZnBTv9w-2MEaqaKcgjBBmAjzWm3zbvhJJ-gYWJ31tU3Ux9ifrIQWfuiEJQc",
+      "content_type": "application/vnd.cratestack.compact+cbor",
+      "data": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERQ",
+      "form": "stream",
+      "id": "stream_compact",
+      "stream_header": "owEYIAIBAwKEWB-iBEjt7e3t7e3t7Q-jBBpq_Yb8B0gFBQUFBQUFBSUCoEBYQFHzF8PePKekNSvzyrg5htLLss6PO7bu2IclmB6buMXxMXC5kKnYXF8IhhItFV-V0kzfQaEnUmHeU8vldkN-_gk"
+    },
+    {
+      "body": "hFgfogRI7e3t7e3t7e0PowQaav2G_AdIBQUFBQUFBQUlA6BDoQABWEBtTY9UKJFdmqZfckY8oNCWONVnBEhH9VidgPsM8GoyyJwKH3rxV5-UMDD4DZUJu3q56-A-bRbi8biZDDD3Ox4H",
+      "content_type": "application/vnd.cratestack.packed",
+      "data": "oQAB",
+      "form": "message",
+      "id": "message_packed"
+    },
+    {
+      "body": "owEYIAIBAwKEWB-iBEjt7e3t7e3t7Q-jBBpq_Yb8B0gFBQUFBQUFBSUDoEBYQO5HH6Gt4BW0h7eNb9MDAtjugK2z1DqNhptXukRvOKtN4qR9uva3CEvBCHUyZw7f9Be9YGNiC7NQs76F2HvxIguEAPRYIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fWEAvUXM7-yGTuzKgfxts5Qcd038JjsQ3VzDJ8npg5j4dnxDZ8TPPyCyJkmYUb7rD2nfzoQ1Yv3_FKEVnt65puZcMhAH0WCAgISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P1hAchyCBqJxcQXDKxt5x7-yDpctA5Wpx7dUm9kaDBBEecTbweLXZwfrTsUdT-VEnVmXMPQhMbdKwSS-LqIzH687C4QC9UZAQUJDREVYQLy55oqkC3whugoG2TNsRoZwfOvfTS5Ts4N0jDMqvbwf7Fzl4GfuFSBWkEWdEzmgaCbgXp6nUJKRMUyV56BwPg8",
+      "content_type": "application/vnd.cratestack.packed",
+      "data": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERQ",
+      "form": "stream",
+      "id": "stream_packed",
+      "stream_header": "owEYIAIBAwKEWB-iBEjt7e3t7e3t7Q-jBBpq_Yb8B0gFBQUFBQUFBSUDoEBYQO5HH6Gt4BW0h7eNb9MDAtjugK2z1DqNhptXukRvOKtN4qR9uva3CEvBCHUyZw7f9Be9YGNiC7NQs76F2HvxIgs"
+    },
+    {
+      "body": "hFgpogRI7e3t7e3t7e0PowQaav2G_AdIBQUFBQUFBQUlanRleHQveC1vd26gQ6EAAVhAJW8YEMrMvLZQzkYd7HRYAp9DMEpeTjBnJLvmAzCamHlGUT7weh838BkBtZGEIhJmoWHh_RU4lmbj4ilqCk_cDw",
+      "content_type": "text/x-own",
+      "data": "oQAB",
+      "form": "message",
+      "id": "message_text_type"
+    },
+    {
+      "body": "owEYIAIBAwKEWCmiBEjt7e3t7e3t7Q-jBBpq_Yb8B0gFBQUFBQUFBSVqdGV4dC94LW93bqBAWEB47dTiXRLIFcZLGRRKgI9BHHyuR8oT5doESJAyhuqP03kmyO5gRAqtEEWG644YxGQxJB5CGO__peiDT3AD-48ChAD0WCAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eH1hAihygTIt_b7VSGhnIh-3vok5norJmRtUecAXeUCqfPX8wuy_LoUS6UvuNN0OerjyztQOphztzDEx0qttwyB6mBoQB9FggICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9YQMQ8K-4crHuT7HDr4OngsAHD8Ic1Kwcd94i9_T0aRYjrG-CDKVTy53PF0hAAn9sMV9PB8ATsfh5a-xWvWLxIaQSEAvVGQEFCQ0RFWEC2JWExL9hK01DSGFJAzV_-EM77GZHLTxMvpNx1ZVzBEev0hUPvtt4bF5DLvxSD_inzg0Eo_xFYr3xxOqgcPcMB",
+      "content_type": "text/x-own",
+      "data": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERQ",
+      "form": "stream",
+      "id": "stream_text_type",
+      "stream_header": "owEYIAIBAwKEWCmiBEjt7e3t7e3t7Q-jBBpq_Yb8B0gFBQUFBQUFBSVqdGV4dC94LW93bqBAWEB47dTiXRLIFcZLGRRKgI9BHHyuR8oT5doESJAyhuqP03kmyO5gRAqtEEWG644YxGQxJB5CGO__peiDT3AD-48C"
+    }
+  ],
+  "chunk": 32,
+  "exp": 1795000060,
+  "key": {
+    "alg": "ed25519",
+    "kid": "edededededededed",
+    "public": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "seed": "0707070707070707070707070707070707070707070707070707070707070707"
+  },
+  "media_type": "application/vnd.another.cose+cbor-seq; v=1",
+  "nonce": "0505050505050505",
+  "note": "test-only keys, made up",
+  "now": 1795000000,
+  "request": {
+    "audience": "https://api.example.test",
+    "contract": "SbzzP4qhQoo",
+    "method": "POST",
+    "path": "/rpc/procedure.getThread",
+    "query": "a=1"
+  }
+}

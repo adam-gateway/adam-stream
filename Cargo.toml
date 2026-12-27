@@ -41,6 +41,8 @@ redis = { version = "1.8", default-features = false, features = ["tokio-comp", "
 aws-lc-rs = "1"
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 schemars = "1"
+# SHA-256 for adam-cose-stream where aws-lc-rs does not build (a browser). No signature runs on it.
+sha2 = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

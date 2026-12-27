@@ -183,6 +183,9 @@ fn verify(media: &str, header: &[u8], stream: &[u8]) -> Vec<u8> {
             &key,
             &Expect {
                 media_type: media,
+                audience: "",
+                query: None,
+                contract: None,
                 method: "POST",
                 path: "/v1/upload",
                 now: 1_795_000_000,

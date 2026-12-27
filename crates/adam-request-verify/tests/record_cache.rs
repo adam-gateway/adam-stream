@@ -81,6 +81,7 @@ async fn admit_at(v: &Verifier, signer: &Signer, iat: i64) -> Result<(), Reason>
         request_signature: Some(&sig),
         stream_header: None,
         content_type: None,
+        contract: None,
         has_body: false,
         content_length: None,
     };
@@ -345,6 +346,7 @@ async fn a_forged_signature_on_a_hit_writes_nothing() {
         request_signature: Some(&sig),
         stream_header: None,
         content_type: None,
+        contract: None,
         has_body: false,
         content_length: None,
     };
@@ -381,6 +383,7 @@ async fn a_replay_is_refused_on_a_hit() {
         request_signature: Some(&sig),
         stream_header: None,
         content_type: None,
+        contract: None,
         has_body: false,
         content_length: None,
     };

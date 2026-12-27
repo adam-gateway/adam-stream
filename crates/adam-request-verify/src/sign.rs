@@ -339,6 +339,76 @@ impl Signer {
         }
     }
 
+    fn short<'a>(
+        &self,
+        context: adam_cose_stream::Context<'a>,
+        inner_content_type: &'a str,
+        exp: i64,
+    ) -> adam_cose_stream::ShortParams<'a> {
+        adam_cose_stream::ShortParams {
+            alg: if self.is_ed25519() {
+                adam_cose_stream::Alg::Ed25519
+            } else {
+                adam_cose_stream::Alg::Esp256
+            },
+            context,
+            content_type: inner_content_type,
+            exp,
+        }
+    }
+
+    /// `data` as a single message in the short form (ADR-0006): the request `context` is signed and not sent.
+    #[must_use]
+    pub fn short_message(
+        &self,
+        context: adam_cose_stream::Context<'_>,
+        inner_content_type: &str,
+        data: &[u8],
+        exp: i64,
+    ) -> SignedBody {
+        let e = adam_cose_stream::encode_short_message(
+            &|m| self.sign(m),
+            self.kid,
+            rand::<8>(&self.rng),
+            &self.short(context, inner_content_type, exp),
+            data,
+        );
+        SignedBody {
+            header: None,
+            content_type: e.media_type,
+            body: e.body,
+        }
+    }
+
+    /// `data` as a stream in the short form, in chunks of `chunk` bytes.
+    ///
+    /// # Panics
+    /// When `chunk` is zero.
+    #[must_use]
+    pub fn short_stream(
+        &self,
+        context: adam_cose_stream::Context<'_>,
+        inner_content_type: &str,
+        data: &[u8],
+        chunk: usize,
+        exp: i64,
+    ) -> SignedBody {
+        let e = adam_cose_stream::encode_short_stream(
+            &|m| self.sign(m),
+            self.kid,
+            rand::<8>(&self.rng),
+            &self.short(context, inner_content_type, exp),
+            chunk,
+            adam_cose_stream::Kind::Bytes,
+            data,
+        );
+        SignedBody {
+            header: Some(URL_SAFE_NO_PAD.encode(&e.header)),
+            content_type: e.media_type,
+            body: e.body,
+        }
+    }
+
     /// `data` as a signed stream in chunks of `chunk` bytes: item 0 (the configuration), item 1 (the header), then the chained
     /// chunks. The `Stream-Header` is items 0 and 1.
     ///

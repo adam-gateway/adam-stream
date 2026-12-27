@@ -1,18 +1,29 @@
 //! A public key as the profile uses it, and the two byte strings every signature covers.
 
-use aws_lc_rs::digest::{SHA256, digest};
+#[cfg(feature = "verify")]
 use aws_lc_rs::signature::{
     ECDSA_P256_SHA256_FIXED, ED25519, UnparsedPublicKey, VerificationAlgorithm,
 };
 
 use crate::cbor::{bytes, encode, text};
+#[cfg(feature = "verify")]
 use crate::error::Error;
 use ciborium::Value;
 
 /// SHA-256.
 #[must_use]
 pub fn sha256(b: &[u8]) -> Vec<u8> {
-    digest(&SHA256, b).as_ref().to_vec()
+    #[cfg(feature = "verify")]
+    return aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, b)
+        .as_ref()
+        .to_vec();
+    #[cfg(all(feature = "sha2", not(feature = "verify")))]
+    return {
+        use sha2::Digest as _;
+        sha2::Sha256::digest(b).to_vec()
+    };
+    #[cfg(not(any(feature = "verify", feature = "sha2")))]
+    compile_error!("adam-cose-stream needs a SHA-256: the feature `verify` or `sha2`");
 }
 
 /// A public key as a sealed record holds it.
@@ -35,6 +46,7 @@ impl Key {
     ///
     /// # Errors
     /// [`Error::BadSignature`].
+    #[cfg(feature = "verify")]
     pub fn verify_raw(&self, msg: &[u8], sig: &[u8]) -> Result<(), Error> {
         let alg: &dyn VerificationAlgorithm = if self.ed25519 {
             &ED25519

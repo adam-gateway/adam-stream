@@ -6,15 +6,28 @@
 //! the header's protected header. [`StreamBody`] returns only chunks that verified, and the proxy aborts the upstream
 //! request on any error, so the service behind never sees an unverified byte.
 //!
+//! In the short form (ADR-0006), item 1's protected header is `{4: kid, 15: claims}` and its signature covers item 0 and the
+//! request as external data: see [`crate::short`]. Everything after the header is the same.
+//!
 //! The single-message form, which has no item 0, is in [`crate::message`]; [`crate::Incoming`] tells the two apart.
 
 use ciborium::Value;
 
-use crate::cbor::{Next, as_int, bytes, encode, get, next_item, strict, text};
+use crate::cbor::{Next, as_int, get, next_item, strict};
+#[cfg(feature = "verify")]
+use crate::cbor::{bytes, encode, text};
+#[cfg(feature = "verify")]
+use crate::config::Keys;
 use crate::config::{Kind, StreamConfig};
 use crate::error::Error;
-use crate::key::{Key, sha256, to_be_signed};
+#[cfg(feature = "verify")]
+use crate::key::to_be_signed;
+use crate::key::{Key, sha256};
+#[cfg(feature = "verify")]
 use crate::media_type::MediaType;
+#[cfg(feature = "verify")]
+use crate::short::{Context, external_aad, is_packed};
+use crate::short::{LABEL_CLAIMS, ShortClaims};
 
 /// The media type's base, the same for the stream and the single message. The one parameter is `v=1`.
 pub const MEDIA_TYPE: &str = "application/vnd.another.cose+cbor-seq";
@@ -79,11 +92,13 @@ pub struct HeaderItem {
     pub config: StreamConfig,
     /// The key id.
     pub kid: Vec<u8>,
-    /// The algorithm the header names. [`HeaderItem::verify`] checks that the key's type agrees.
-    pub alg: Alg,
+    /// The algorithm the header names, which [`HeaderItem::verify`] checks against the key's type. `None`: the short form,
+    /// which names none and signs the key's.
+    pub alg: Option<Alg>,
     prot: Vec<u8>,
     payload: Vec<u8>,
     sig: Vec<u8>,
+    short: Option<ShortClaims>,
 }
 
 /// The parts of a `COSE_Sign1` both forms share.
@@ -92,11 +107,13 @@ pub(crate) struct Parts {
     pub p: Value,
     pub payload: Vec<u8>,
     pub sig: Vec<u8>,
-    pub alg: Alg,
+    pub alg: Option<Alg>,
     pub kid: Vec<u8>,
+    pub short: Option<ShortClaims>,
 }
 
-/// A `COSE_Sign1` whose protected header has exactly the labels `1`, `4`, `-70000` and `extra`.
+/// A `COSE_Sign1` whose protected header has exactly the labels `1`, `4`, `-70000` and `extra`, or exactly the short form's
+/// `4` and `15`.
 pub(crate) fn cose_parts(item: &Value, extra: &[i64]) -> Result<Parts, Error> {
     let Value::Array(a) = item else {
         return Err(Error::Malformed);
@@ -125,13 +142,19 @@ pub(crate) fn cose_parts(item: &Value, extra: &[i64]) -> Result<Parts, Error> {
     let mut want = vec![LABEL_CHAIN_HASH, 1, 4];
     want.extend(extra);
     want.sort_unstable();
-    if labels != want || get(&p, LABEL_CHAIN_HASH).and_then(as_int) != Some(-16) {
-        return Err(Error::Malformed);
-    }
-    let alg = get(&p, 1)
-        .and_then(as_int)
-        .and_then(Alg::from_cose)
-        .ok_or(Error::Malformed)?;
+    let (alg, short) = if labels == [4, LABEL_CLAIMS] {
+        let claims = get(&p, LABEL_CLAIMS).ok_or(Error::Malformed)?;
+        (None, Some(ShortClaims::parse(claims)?))
+    } else {
+        if labels != want || get(&p, LABEL_CHAIN_HASH).and_then(as_int) != Some(-16) {
+            return Err(Error::Malformed);
+        }
+        let alg = get(&p, 1)
+            .and_then(as_int)
+            .and_then(Alg::from_cose)
+            .ok_or(Error::Malformed)?;
+        (Some(alg), None)
+    };
     let Some(Value::Bytes(kid)) = get(&p, 4) else {
         return Err(Error::Malformed);
     };
@@ -144,6 +167,7 @@ pub(crate) fn cose_parts(item: &Value, extra: &[i64]) -> Result<Parts, Error> {
         sig: sig.clone(),
         alg,
         kid: kid.clone(),
+        short,
         p,
     })
 }
@@ -171,6 +195,12 @@ impl HeaderItem {
         }
         let parts = cose_parts(&second, &[LABEL_CONFIG_HASH])?;
         match get(&parts.p, LABEL_CONFIG_HASH) {
+            // the short form signs item 0 itself, in its external data, and has no payload
+            _ if parts.short.is_some() => {
+                if !parts.payload.is_empty() {
+                    return Err(Error::Malformed);
+                }
+            }
             Some(Value::Bytes(h)) if h.len() == 32 => {
                 if *h != sha256(&declared[..used0]) {
                     return Err(Error::ConfigMismatch);
@@ -187,6 +217,7 @@ impl HeaderItem {
             prot: parts.prot,
             payload: parts.payload,
             sig: parts.sig,
+            short: parts.short,
         })
     }
 }
@@ -195,16 +226,36 @@ impl HeaderItem {
 pub struct Expect<'a> {
     /// The request's `Content-Type`: [`MEDIA_TYPE`] and `v=1`.
     pub media_type: &'a str,
+    /// The audience the verifier checks for. The short form signs it; the long form does not, so there it is not checked.
+    pub audience: &'a str,
     /// The request's method.
     pub method: &'a str,
     /// The request's path.
     pub path: &'a str,
+    /// The request's query without the `?`. The short form signs it; the long form does not, so there it is not checked.
+    pub query: Option<&'a str>,
+    /// The value of the request's `Cratestack-Contract` header. The short form signs it; the long form does not, so there it
+    /// is not checked, and a packed body, which is read by it, is refused.
+    pub contract: Option<&'a str>,
     /// Now, seconds.
     pub now: i64,
     /// The latest `exp` a verifier accepts, as seconds from now.
     pub max_lifetime: i64,
     /// The most bytes a stream or a message may carry.
     pub max_total: u64,
+}
+
+#[cfg(feature = "verify")]
+impl<'a> Expect<'a> {
+    pub(crate) const fn context(&self) -> Context<'a> {
+        Context {
+            audience: self.audience,
+            method: self.method,
+            path: self.path,
+            query: self.query,
+            contract: self.contract,
+        }
+    }
 }
 
 /// A verified header: the claims a verifier uses.
@@ -231,12 +282,14 @@ pub struct StreamHeader {
 }
 
 /// The checks both forms share: the media type, then the signed claims against the request. Returns the claims map.
+#[cfg(feature = "verify")]
 pub(crate) fn check_media_type(expect: &Expect<'_>) -> Result<(), Error> {
     MediaType::parse(expect.media_type)
         .map(|_| ())
         .map_err(|_| Error::UnsupportedMediaType)
 }
 
+#[cfg(feature = "verify")]
 pub(crate) struct Claims {
     pub exp: i64,
     pub nonce: Vec<u8>,
@@ -244,6 +297,16 @@ pub(crate) struct Claims {
     pub sid: Option<Vec<u8>>,
 }
 
+/// The expiry against the time: not past, and not further away than the verifier accepts.
+#[cfg(feature = "verify")]
+pub(crate) fn check_exp(exp: i64, expect: &Expect<'_>) -> Result<(), Error> {
+    if exp < expect.now || exp > expect.now.saturating_add(expect.max_lifetime) {
+        return Err(Error::Expired);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "verify")]
 pub(crate) fn claim_text(m: &Value, k: i64) -> Option<&str> {
     match get(m, k) {
         Some(Value::Text(t)) => Some(t),
@@ -251,7 +314,8 @@ pub(crate) fn claim_text(m: &Value, k: i64) -> Option<&str> {
     }
 }
 
-/// The claims of either form against the request. `want_sid`: a stream's header carries a stream id.
+/// The claims of the long form of a stream or a message against the request. `want_sid`: a stream's header carries a stream id.
+#[cfg(feature = "verify")]
 pub(crate) fn check_claims(
     m: &Value,
     alg: Alg,
@@ -266,9 +330,7 @@ pub(crate) fn check_claims(
         return Err(Error::Malformed);
     }
     let exp = get(m, 4).and_then(as_int).ok_or(Error::Malformed)?;
-    if exp < expect.now || exp > expect.now.saturating_add(expect.max_lifetime) {
-        return Err(Error::Expired);
-    }
+    check_exp(exp, expect)?;
     let Some(Value::Bytes(nonce)) = get(m, 7) else {
         return Err(Error::Malformed);
     };
@@ -277,16 +339,20 @@ pub(crate) fn check_claims(
         (false, None) => None,
         _ => return Err(Error::Malformed),
     };
+    let content_type = claim_text(m, -6).unwrap_or("application/octet-stream");
+    // a packed body is read by the contract header, which this form does not sign
+    if is_packed(content_type) {
+        return Err(Error::Malformed);
+    }
     Ok(Claims {
         exp,
         nonce: nonce.clone(),
-        content_type: claim_text(m, -6)
-            .unwrap_or("application/octet-stream")
-            .to_owned(),
+        content_type: content_type.to_owned(),
         sid,
     })
 }
 
+#[cfg(feature = "verify")]
 impl HeaderItem {
     /// Check the media type, the signature under `key` and the claims against the request.
     ///
@@ -295,17 +361,67 @@ impl HeaderItem {
     /// [`Error::TooLarge`].
     pub fn verify(&self, key: &Key, expect: &Expect<'_>) -> Result<StreamHeader, Error> {
         check_media_type(expect)?;
-        // the key's type decides the algorithm; a header that names the other one is malformed, never tried
-        if key.alg() != self.alg.cose() {
-            return Err(Error::Malformed);
+        if let Some(short) = &self.short {
+            return self.verify_short(short, key, expect);
         }
+        // the key's type decides the algorithm; a header that names the other one is malformed, never tried
+        let Some(alg) = self.alg.filter(|a| a.cose() == key.alg()) else {
+            return Err(Error::Malformed);
+        };
         let tbs = to_be_signed(&self.prot, &[], &self.payload);
         key.verify_raw(&tbs, &self.sig)?;
         if self.config.mode != Mode::Sig {
             return Err(Error::Malformed);
         }
         let m = strict(&self.payload).ok_or(Error::Malformed)?;
-        let claims = check_claims(&m, self.alg, expect, true)?;
+        let claims = check_claims(&m, alg, expect, true)?;
+        self.head(
+            claims.exp,
+            claims.nonce,
+            claims.content_type,
+            None,
+            claims.sid.unwrap_or_default(),
+            expect,
+        )
+    }
+
+    fn verify_short(
+        &self,
+        short: &ShortClaims,
+        key: &Key,
+        expect: &Expect<'_>,
+    ) -> Result<StreamHeader, Error> {
+        let aad = external_aad(key.alg(), &expect.context(), Some(&self.config_raw));
+        key.verify_raw(&to_be_signed(&self.prot, &aad, &[]), &self.sig)?;
+        if self.config.mode != Mode::Sig {
+            return Err(Error::Malformed);
+        }
+        let (content_type, keys) = short.check(expect)?;
+        // item 0 may repeat the key encoding, and never contradict the type
+        if self.config.keys.is_some() && self.config.keys != keys {
+            return Err(Error::Malformed);
+        }
+        // the header's hash, which every chunk signs, covers the nonce: it is the stream's id too
+        self.head(
+            short.exp,
+            short.nonce.clone(),
+            content_type,
+            keys,
+            short.nonce.clone(),
+            expect,
+        )
+    }
+
+    /// The verified header. `keys`: the key encoding a short form's type implies.
+    fn head(
+        &self,
+        exp: i64,
+        nonce: Vec<u8>,
+        content_type: String,
+        keys: Option<Keys>,
+        sid: Vec<u8>,
+        expect: &Expect<'_>,
+    ) -> Result<StreamHeader, Error> {
         let chunk = self.config.chunk as u64;
         if chunk > expect.max_total {
             return Err(Error::TooLarge);
@@ -314,13 +430,16 @@ impl HeaderItem {
         head.extend(&self.raw);
         Ok(StreamHeader {
             mode: self.config.mode,
-            exp: claims.exp,
-            nonce: claims.nonce,
-            content_type: claims.content_type,
+            exp,
+            nonce,
+            content_type,
             chunk,
             kind: self.config.kind,
-            config: self.config.clone(),
-            sid: claims.sid.unwrap_or_default(),
+            config: StreamConfig {
+                keys: self.config.keys.or(keys),
+                ..self.config.clone()
+            },
+            sid,
             config_len: self.config_raw.len(),
             head,
             header_hash: sha256(&self.raw),
@@ -329,6 +448,7 @@ impl HeaderItem {
 }
 
 /// A stream's body, verified as it arrives.
+#[cfg(feature = "verify")]
 pub struct StreamBody {
     hdr: StreamHeader,
     key: Key,
@@ -342,6 +462,7 @@ pub struct StreamBody {
     prev: Vec<u8>,
 }
 
+#[cfg(feature = "verify")]
 impl StreamBody {
     /// Start. The body's first two items must be the bytes of the `Stream-Header` that `hdr` was verified from.
     #[must_use]

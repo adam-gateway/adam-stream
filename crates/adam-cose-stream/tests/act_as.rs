@@ -39,6 +39,9 @@ fn key() -> Key {
 fn expect() -> Expect<'static> {
     Expect {
         media_type: MEDIA,
+        audience: "",
+        query: None,
+        contract: None,
         method: "PUT",
         path: "/upload/golden",
         now: NOW,

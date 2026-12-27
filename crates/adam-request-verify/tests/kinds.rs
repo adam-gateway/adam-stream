@@ -82,6 +82,7 @@ async fn admit(vector: &Vector, p256: bool) -> Result<Identity, Reason> {
         request_signature: Some(&signature),
         stream_header: None,
         content_type: None,
+        contract: None,
         has_body: false,
         content_length: None,
     };

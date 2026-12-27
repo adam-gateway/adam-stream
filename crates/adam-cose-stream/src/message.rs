@@ -11,6 +11,9 @@
 //! The signature covers the protected header and the payload (external data is empty), so it binds the method, the path,
 //! the expiry, the nonce, the content type, the configuration and the body, as the stream header and the chunk chain do.
 //!
+//! The **short form** (ADR-0006) is the same `COSE_Sign1` with the protected header `{4: kid, 15: claims}` and the request as
+//! external data: see [`crate::short`]. [`MessageItem`] reads both.
+//!
 //! A receiver tells the forms apart by the first item of the body: a map is a stream (item 0), an array is this form.
 //! [`Incoming`] does that.
 
@@ -22,14 +25,16 @@ use ciborium::Value;
 
 use crate::cbor::{bytes, encode as cbor, get, int, strict};
 use crate::config::StreamConfig;
-use crate::decode::{
-    Alg, Expect, HeaderItem, KID_LEN, LABEL_CHAIN_HASH, Mode, StreamHeader, check_claims,
-    check_media_type, cose_parts,
-};
+use crate::decode::{Alg, HeaderItem, KID_LEN, LABEL_CHAIN_HASH, Mode, StreamHeader, cose_parts};
+#[cfg(feature = "verify")]
+use crate::decode::{Expect, check_claims, check_media_type};
 use crate::encode::Params;
 use crate::error::Error;
-use crate::key::{Key, to_be_signed};
+#[cfg(feature = "verify")]
+use crate::key::Key;
+use crate::key::to_be_signed;
 use crate::media_type::MediaType;
+use crate::short::{SHORT_NONCE_LEN, ShortClaims, ShortParams, external_aad, protected};
 
 /// The protected-header label of the configuration of a single message.
 pub const LABEL_MESSAGE_CONFIG: i64 = -70002;
@@ -78,17 +83,74 @@ where
     ]))
     .expect("protected header");
     let sig = sign(to_be_signed(&prot, &[], data)).await?;
-    let body = cbor(&Value::Array(vec![
-        bytes(&prot),
-        Value::Map(Vec::new()),
-        bytes(data),
-        bytes(&sig),
-    ]))
-    .expect("message");
-    Ok(EncodedMessage {
+    Ok(message(&prot, data, &sig))
+}
+
+fn message(prot: &[u8], data: &[u8], sig: &[u8]) -> EncodedMessage {
+    EncodedMessage {
         media_type: MediaType.to_string(),
-        body,
-    })
+        body: cbor(&Value::Array(vec![
+            bytes(prot),
+            Value::Map(Vec::new()),
+            bytes(data),
+            bytes(sig),
+        ]))
+        .expect("message"),
+    }
+}
+
+/// Encode `data` as a single message in the short form ([`crate::short`]), with a signer that may wait. `sign` is called
+/// once. Send it only to a verifier that reads the short form: an older one refuses it as malformed.
+///
+/// # Errors
+/// The error `sign` returns.
+///
+/// # Panics
+/// Never in practice: every value is the profile's.
+pub async fn encode_short_message_with<S, Fut, E>(
+    mut sign: S,
+    kid: [u8; KID_LEN],
+    nonce: [u8; SHORT_NONCE_LEN],
+    p: &ShortParams<'_>,
+    data: &[u8],
+) -> Result<EncodedMessage, E>
+where
+    S: FnMut(Vec<u8>) -> Fut,
+    Fut: Future<Output = Result<Vec<u8>, E>>,
+{
+    let prot = protected(&kid, &nonce, p.exp, p.content_type);
+    let aad = external_aad(p.alg.cose(), &p.context, None);
+    let sig = sign(to_be_signed(&prot, &aad, data)).await?;
+    Ok(message(&prot, data, &sig))
+}
+
+/// [`encode_short_message_with`], with a signer that answers at once.
+pub fn encode_short_message(
+    sign: &dyn Fn(&[u8]) -> Vec<u8>,
+    kid: [u8; KID_LEN],
+    nonce: [u8; SHORT_NONCE_LEN],
+    p: &ShortParams<'_>,
+    data: &[u8],
+) -> EncodedMessage {
+    ready(encode_short_message_with(
+        |m: Vec<u8>| std::future::ready(Ok(sign(&m))),
+        kid,
+        nonce,
+        p,
+        data,
+    ))
+}
+
+/// Drive a future whose signer answers at once.
+pub(crate) fn ready<T>(future: impl Future<Output = Result<T, Infallible>>) -> T {
+    let mut future = std::pin::pin!(future);
+    let mut cx = Context::from_waker(Waker::noop());
+    match future.as_mut().poll(&mut cx) {
+        Poll::Ready(Ok(encoded)) => encoded,
+        // a signer that answers at once never pends, and `Infallible` never errs
+        Poll::Ready(Err(never)) => match never {},
+        Poll::Pending => unreachable!("every signature is ready"),
+    }
 }
 
 /// Encode `data` as a single message with a signer that answers at once: [`encode_message_with`], driven to its end.
@@ -102,20 +164,13 @@ pub fn encode_message(
     p: &Params<'_>,
     data: &[u8],
 ) -> EncodedMessage {
-    let future = encode_message_with(
-        |m: Vec<u8>| std::future::ready(Ok::<_, Infallible>(sign(&m))),
+    ready(encode_message_with(
+        |m: Vec<u8>| std::future::ready(Ok(sign(&m))),
         kid,
         nonce,
         p,
         data,
-    );
-    let mut future = std::pin::pin!(future);
-    let mut cx = Context::from_waker(Waker::noop());
-    match future.as_mut().poll(&mut cx) {
-        Poll::Ready(Ok(encoded)) => encoded,
-        Poll::Ready(Err(never)) => match never {},
-        Poll::Pending => unreachable!("every signature is ready"),
-    }
+    ))
 }
 
 /// A single message as it arrived, before its key is known.
@@ -123,14 +178,20 @@ pub fn encode_message(
 pub struct MessageItem {
     /// The key id.
     pub kid: Vec<u8>,
-    /// The algorithm the message names. [`MessageItem::verify`] checks that the key's type agrees.
-    pub alg: Alg,
-    /// The configuration in the protected header.
-    pub config: StreamConfig,
+    /// The algorithm the message names, which [`MessageItem::verify`] checks against the key's type. `None`: the short form,
+    /// which names none and signs the key's.
+    pub alg: Option<Alg>,
     prot: Vec<u8>,
-    claims: Value,
+    claims: MessageClaims,
     payload: Vec<u8>,
     sig: Vec<u8>,
+}
+
+#[derive(Debug)]
+enum MessageClaims {
+    /// The configuration and the claims map of the protected header.
+    Long(Box<StreamConfig>, Value),
+    Short(ShortClaims),
 }
 
 /// A verified single message.
@@ -142,7 +203,8 @@ pub struct Message {
     pub nonce: Vec<u8>,
     /// The inner content type of the body.
     pub content_type: String,
-    /// The configuration the signature covers.
+    /// The configuration the signature covers. A short message sends none: its `keys` follow from the content type, its
+    /// `chunk` is the length of the body, and it negotiates nothing.
     pub config: StreamConfig,
     /// The body, verified.
     pub body: Vec<u8>,
@@ -156,18 +218,22 @@ impl MessageItem {
     pub fn parse(declared: &[u8]) -> Result<Self, Error> {
         let item = strict(declared).ok_or(Error::Malformed)?;
         let parts = cose_parts(&item, &[LABEL_MESSAGE_CONFIG, LABEL_MESSAGE_CLAIMS])?;
-        let config =
-            StreamConfig::from_value(get(&parts.p, LABEL_MESSAGE_CONFIG).ok_or(Error::Malformed)?)?;
-        let claims = get(&parts.p, LABEL_MESSAGE_CLAIMS).ok_or(Error::Malformed)?;
-        if !matches!(claims, Value::Map(_)) {
-            return Err(Error::Malformed);
-        }
+        let claims = if let Some(short) = parts.short {
+            MessageClaims::Short(short)
+        } else {
+            let config = get(&parts.p, LABEL_MESSAGE_CONFIG).ok_or(Error::Malformed)?;
+            let config = StreamConfig::from_value(config)?;
+            let claims = get(&parts.p, LABEL_MESSAGE_CLAIMS).ok_or(Error::Malformed)?;
+            if !matches!(claims, Value::Map(_)) {
+                return Err(Error::Malformed);
+            }
+            MessageClaims::Long(Box::new(config), claims.clone())
+        };
         Ok(Self {
             kid: parts.kid,
             alg: parts.alg,
-            config,
             prot: parts.prot,
-            claims: claims.clone(),
+            claims,
             payload: parts.payload,
             sig: parts.sig,
         })
@@ -178,29 +244,59 @@ impl MessageItem {
     /// # Errors
     /// [`Error::UnsupportedMediaType`], [`Error::BadSignature`], [`Error::Malformed`], [`Error::Expired`],
     /// [`Error::Oversize`] (the body is over `chunk`) or [`Error::TooLarge`].
+    #[cfg(feature = "verify")]
     pub fn verify(&self, key: &Key, expect: &Expect<'_>) -> Result<Message, Error> {
         check_media_type(expect)?;
-        if key.alg() != self.alg.cose() {
+        let (config, claims) = match &self.claims {
+            MessageClaims::Long(config, claims) => (config, claims),
+            MessageClaims::Short(short) => return self.verify_short(short, key, expect),
+        };
+        let Some(alg) = self.alg.filter(|a| a.cose() == key.alg()) else {
             return Err(Error::Malformed);
-        }
+        };
         let tbs = to_be_signed(&self.prot, &[], &self.payload);
         key.verify_raw(&tbs, &self.sig)?;
-        if self.config.mode != Mode::Single {
+        if config.mode != Mode::Single {
             return Err(Error::Malformed);
         }
-        let claims = check_claims(&self.claims, self.alg, expect, false)?;
+        let claims = check_claims(claims, alg, expect, false)?;
         let len = self.payload.len() as u64;
         if len > expect.max_total {
             return Err(Error::TooLarge);
         }
-        if len > self.config.chunk as u64 {
+        if len > config.chunk as u64 {
             return Err(Error::Oversize);
         }
         Ok(Message {
             exp: claims.exp,
             nonce: claims.nonce,
             content_type: claims.content_type,
-            config: self.config.clone(),
+            config: (**config).clone(),
+            body: self.payload.clone(),
+        })
+    }
+
+    #[cfg(feature = "verify")]
+    fn verify_short(
+        &self,
+        short: &ShortClaims,
+        key: &Key,
+        expect: &Expect<'_>,
+    ) -> Result<Message, Error> {
+        let aad = external_aad(key.alg(), &expect.context(), None);
+        key.verify_raw(&to_be_signed(&self.prot, &aad, &self.payload), &self.sig)?;
+        let (content_type, keys) = short.check(expect)?;
+        if self.payload.len() as u64 > expect.max_total {
+            return Err(Error::TooLarge);
+        }
+        let mut config = StreamConfig::new(self.payload.len().max(1));
+        config.mode = Mode::Single;
+        config.keys = keys;
+        Ok(Message {
+            exp: short.exp,
+            nonce: short.nonce.clone(),
+            content_type,
+            config,
             body: self.payload.clone(),
         })
     }
@@ -282,6 +378,7 @@ impl Incoming {
     ///
     /// # Errors
     /// The errors of [`HeaderItem::verify`] or [`MessageItem::verify`].
+    #[cfg(feature = "verify")]
     pub fn verify(&self, key: &Key, expect: &Expect<'_>) -> Result<Verified, Error> {
         match self {
             Self::Stream(h) => h.verify(key, expect).map(Verified::Stream),

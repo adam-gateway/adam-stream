@@ -2,6 +2,7 @@
 //! single message with no `Stream-Header`, a larger one a stream with it, and nothing of the wire before it is read. The
 //! vectors of both forms are in `tests/vectors.rs`; this file is what the decision adds around them.
 
+use adam_cose_stream::Context;
 use adam_request_verify::cose::Key;
 use adam_request_verify::error::Reason;
 use adam_request_verify::sign::{MESSAGE_MAX, STREAM_CHUNK, SignedBody, Signer, seal};
@@ -74,6 +75,7 @@ async fn decide(
         request_signature: None,
         stream_header: header,
         content_type: Some(content_type),
+        contract: None,
         has_body: !body.is_empty(),
         content_length: declared.or(Some(body.len() as u64)),
     };
@@ -248,6 +250,7 @@ async fn the_forms_are_not_mixed_up() {
         request_signature: Some("x"),
         stream_header: stream.header.as_deref(),
         content_type: Some(media),
+        contract: None,
         has_body: true,
         content_length: None,
     };
@@ -319,3 +322,101 @@ async fn a_changed_message_does_not_verify() {
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as URL_SAFE;
+
+const CONTRACT: &str = "SbzzP4qhQoo";
+const PACKED: &str = "application/vnd.cratestack.packed";
+
+fn context() -> Context<'static> {
+    Context {
+        audience: "gateway",
+        method: "POST",
+        path: PATH,
+        query: Some("a=1"),
+        contract: Some(CONTRACT),
+    }
+}
+
+/// The decision on a body in the short form, for a request with the query and the contract header given.
+async fn decide_short(
+    w: &World,
+    signed: &SignedBody,
+    query: Option<&str>,
+    contract: Option<&str>,
+) -> Result<Vec<u8>, Reason> {
+    let view = ReqView {
+        method: "POST",
+        addr: None,
+        path: PATH,
+        query,
+        request_signature: None,
+        stream_header: signed.header.as_deref(),
+        content_type: Some(&signed.content_type),
+        contract,
+        has_body: true,
+        content_length: None,
+    };
+    match w.verifier.admit(&view, &policy()).await? {
+        Plan::Message(pending) => {
+            let m = pending.finish(&w.verifier, &signed.body).await?;
+            assert_eq!(m.content_type, PACKED);
+            Ok(m.body)
+        }
+        Plan::Stream(mut plan) => {
+            assert_eq!(plan.content_type, PACKED);
+            let out = plan.body.push(&signed.body)?.concat();
+            plan.body.finish()?;
+            Ok(out)
+        }
+        Plan::Done(_) | Plan::Buffer(_) => panic!("a signed body is a stream or a message"),
+    }
+}
+
+#[tokio::test]
+async fn the_short_form_makes_the_same_checks() {
+    for ed25519 in [true, false] {
+        let w = world(ed25519).await;
+        for message in [true, false] {
+            let make = |context: Context<'_>, exp: i64| {
+                if message {
+                    w.signer.short_message(context, PACKED, &data(100), exp)
+                } else {
+                    w.signer.short_stream(context, PACKED, &data(100), 32, exp)
+                }
+            };
+            let (query, contract) = (Some("a=1"), Some(CONTRACT));
+            let bad = Err(Reason::BadSignature);
+
+            // a forged one is refused before its nonce is spent, so the honest one still passes, once
+            let honest = make(context(), NOW + 60);
+            assert_eq!(decide_short(&w, &honest, None, contract).await, bad);
+            assert_eq!(decide_short(&w, &honest, query, None).await, bad);
+            assert_eq!(
+                decide_short(&w, &honest, query, contract).await,
+                Ok(data(100))
+            );
+            assert_eq!(
+                decide_short(&w, &honest, query, contract).await,
+                Err(Reason::Replayed)
+            );
+
+            for (exp, late) in [(NOW - 1, true), (NOW + 901, true), (NOW + 900, false)] {
+                let got = decide_short(&w, &make(context(), exp), query, contract).await;
+                assert_eq!(got.err(), late.then_some(Reason::Expired), "{exp}");
+            }
+
+            // for another audience, and by a key nobody vouched for
+            let other = Context {
+                audience: "edge",
+                ..context()
+            };
+            let got = decide_short(&w, &make(other, NOW + 60), query, contract).await;
+            assert_eq!(got, bad);
+            let stranger = Signer::generate(ed25519);
+            let signed = stranger.short_message(context(), PACKED, b"", NOW + 60);
+            assert_eq!(
+                decide_short(&w, &signed, query, contract).await,
+                Err(Reason::UnknownKey)
+            );
+        }
+    }
+}
