@@ -4,11 +4,27 @@ name: CI
 on:
   push:
     branches: [main]
+    paths:
+      - "**"
+      - "!*.md"
+      - "!LICENSE"
+      - "!docs/**"
+      - "docs/adr/**"
   pull_request:
+    types: [opened, synchronize, reopened, closed]
+    # A change to the pages alone starts nothing. The tests read the files named after `!docs/**`; the last pattern that matches decides.
+    paths:
+      - "**"
+      - "!*.md"
+      - "!LICENSE"
+      - "!docs/**"
+      - "docs/adr/**"
 
 # A pull request's newer push cancels its older run. Main's runs never cancel each other.
+# A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
+# and takes the group, so GitHub cancels what is still queued or running at once, with no runner.
 concurrency:
-  group: ci-${{ github.event.pull_request.head.ref || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -24,6 +40,7 @@ env:
 jobs:
   # fmt, clippy, tests and docs: tools/ci/rust.sh.
   rust:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # adam-request-verify's Redis store runs its conformance suite against a real Redis (feature `redis`).
@@ -53,6 +70,7 @@ jobs:
 
   # cargo-deny: advisories, bans, licenses, sources: tools/ci/sast.sh.
   sast:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
