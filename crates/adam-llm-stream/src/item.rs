@@ -94,7 +94,7 @@ pub enum Item {
     },
     /// A bare CBOR text string: a batch of the answer's text.
     Text(String),
-    /// `[2, {0: stop, 1: input, 2: output, 3: cached, 4: reasoning}]`: exactly one, last, on success.
+    /// `[2, {0: stop, 1: input, 2: output, 3: cached, 4: reasoning, 5: billing_id}]`: exactly one, last, on success.
     Trailer {
         /// Why the answer ended.
         stop: Stop,
@@ -106,6 +106,8 @@ pub enum Item {
         cached_input_tokens: Option<u64>,
         /// Reasoning output tokens, when known.
         reasoning_output_tokens: Option<u64>,
+        /// The id the call is billed under (ADR-AG-0011), when it is billed. A decoder without this key ignores it.
+        billing_id: Option<String>,
     },
     /// `[3, text]`: a batch of the provider's reasoning summary.
     Reasoning(String),
