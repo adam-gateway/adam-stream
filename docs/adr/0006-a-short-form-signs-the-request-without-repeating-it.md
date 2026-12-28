@@ -32,8 +32,10 @@ Chosen: a **short form**. The media type stays `application/vnd.another.cose+cbo
    data ends with a ninth item: item 0's exact bytes. The nonce is the stream id. `Stream-Header` is as before.
 6. **Telling the forms apart**: the protected labels are exactly `{4, 15}` in the short form.
 7. **A packed body travels only in the short form.** A verifier refuses it in the long form as malformed.
-8. **`act_as`, dictionaries and accepted encodings** have no place in a short message. A sender that needs them uses the
-   long form.
+8. **Dictionaries and accepted encodings** have no place in a short message. A sender that needs them uses the long form.
+9. **`act_as`** (ADR-0005) is a fourth claim of a single message, `-11`, only when the sender acts for an account. A stream
+   keeps it in item 0, and one that has the claim is malformed. *Amended 2026-12-28:* the short form had no place for it, but
+   a packed body travels in no other form. A verifier from before refuses the fourth claim as malformed.
 
 | Number | Type |
 |---|---|

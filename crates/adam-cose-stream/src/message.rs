@@ -118,7 +118,7 @@ where
     S: FnMut(Vec<u8>) -> Fut,
     Fut: Future<Output = Result<Vec<u8>, E>>,
 {
-    let prot = protected(&kid, &nonce, p.exp, p.content_type);
+    let prot = protected(&kid, &nonce, p.exp, p.content_type, p.account());
     let aad = external_aad(p.alg.cose(), &p.context, None);
     let sig = sign(to_be_signed(&prot, &aad, data)).await?;
     Ok(message(&prot, data, &sig))
@@ -292,6 +292,7 @@ impl MessageItem {
         let mut config = StreamConfig::new(self.payload.len().max(1));
         config.mode = Mode::Single;
         config.keys = keys;
+        config.act_as.clone_from(&short.act_as);
         Ok(Message {
             exp: short.exp,
             nonce: short.nonce.clone(),

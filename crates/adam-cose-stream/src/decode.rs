@@ -401,6 +401,10 @@ impl HeaderItem {
         if self.config.keys.is_some() && self.config.keys != keys {
             return Err(Error::Malformed);
         }
+        // a stream names the account in item 0 and nowhere else
+        if short.act_as.is_some() {
+            return Err(Error::Malformed);
+        }
         // the header's hash, which every chunk signs, covers the nonce: it is the stream's id too
         self.head(
             short.exp,

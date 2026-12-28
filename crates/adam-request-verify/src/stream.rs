@@ -6,5 +6,5 @@
 
 pub use adam_cose_stream::{
     Expect, Form, Incoming, MAX_HEADER_B64, MEDIA_TYPE, MediaType, Message, StreamBody,
-    StreamHeader, Verified,
+    StreamConfig, StreamHeader, Verified,
 };

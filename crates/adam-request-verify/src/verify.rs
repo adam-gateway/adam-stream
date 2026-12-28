@@ -44,7 +44,9 @@ use crate::ports::{
 use crate::record::{ISSUER_DEVICES, KeyRecord, PURPOSE_PROMPT, PURPOSE_REQUEST, open};
 use crate::record_cache::RecordCache;
 use crate::shed::Shed;
-use crate::stream::{Expect, Form, Incoming, MAX_HEADER_B64, MediaType, StreamBody, Verified};
+use crate::stream::{
+    Expect, Form, Incoming, MAX_HEADER_B64, MediaType, StreamBody, StreamConfig, Verified,
+};
 use tokio::sync::{Mutex, OnceCell};
 
 /// The longest `Request-Signature` the edge decodes (base64url characters). A signature is about 207.
@@ -925,6 +927,7 @@ impl Verifier {
         else {
             return Err(Reason::Malformed);
         };
+        no_account(&hdr.config)?;
         self.claim(incoming.kid(), &hdr.nonce, hdr.exp, &record.sub)
             .await?;
         let identity = identity(incoming.kid(), &record);
@@ -935,6 +938,15 @@ impl Verifier {
             body: StreamBody::new(hdr, record.key.clone(), policy.max_stream),
         })))
     }
+}
+
+/// A signed configuration that names an account is refused: this verifier hands nobody that name, and a request that asked for
+/// it must not run as the sender's own (ADR-0005).
+fn no_account(config: &StreamConfig) -> Result<(), Reason> {
+    if config.act_as.is_some() {
+        return Err(Reason::Malformed);
+    }
+    Ok(())
 }
 
 /// The media type of a signed body, before anything is read: `application/vnd.another.cose+cbor-seq; v=1` and nothing else.
@@ -1030,6 +1042,7 @@ impl PendingMessage {
         else {
             return Err(Reason::Malformed);
         };
+        no_account(&message.config)?;
         verifier
             .claim(incoming.kid(), &message.nonce, message.exp, &record.sub)
             .await?;
