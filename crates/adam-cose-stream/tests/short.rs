@@ -78,6 +78,7 @@ fn params(content_type: &str) -> ShortParams<'_> {
         context: context(),
         content_type,
         exp: NOW + 60,
+        act_as: None,
     }
 }
 
@@ -509,6 +510,66 @@ fn the_header_holds_nothing_the_verifier_knows() {
     }
 }
 
+fn acting(content_type: &str) -> ShortParams<'_> {
+    ShortParams {
+        act_as: Some("org_acme-1"),
+        ..params(content_type)
+    }
+}
+
+/// A verifier reads the account from the verified configuration, whatever the form of the body.
+#[test]
+fn the_account_the_sender_acts_for_is_signed_in_both_forms() {
+    let m = encode_short_message(&sign, KID, NONCE, &acting(PACKED), BODY).body;
+    let s = encode_short_stream(&sign, KID, NONCE, &acting(PACKED), 32, Kind::Bytes, &data());
+    for bytes in [&m, &s.header] {
+        let config = match verify(bytes, &key(), &expect()).unwrap() {
+            Verified::Message(m) => m.config,
+            Verified::Stream(s) => s.config,
+        };
+        assert_eq!(config.act_as.as_deref(), Some("org_acme-1"));
+        // another account of the same length does not verify
+        let at = bytes.windows(10).position(|w| w == b"org_acme-1").unwrap();
+        let mut other = bytes.clone();
+        other[at + 9] = b'2';
+        assert_eq!(refusal(&other, &expect()), Some(Error::BadSignature));
+    }
+    assert_eq!(read(&s, &s.body, 7).unwrap(), data());
+    // who acts for nobody sends the same bytes as before
+    let Verified::Message(own) = verify(&message(PACKED, BODY), &key(), &expect()).unwrap() else {
+        panic!("a message")
+    };
+    assert_eq!(own.config.act_as, None);
+}
+
+#[test]
+fn an_account_that_is_no_account_id_is_malformed() {
+    let claims = |account: Value| {
+        Value::Map(vec![
+            (int(4), Value::Bytes(KID.to_vec())),
+            (
+                int(15),
+                Value::Map(vec![
+                    (int(4), int(NOW + 60)),
+                    (int(7), Value::Bytes(NONCE.to_vec())),
+                    (int(-6), int(1)),
+                    (int(-11), account),
+                ]),
+            ),
+        ])
+    };
+    assert_eq!(refusal(&signed(&claims(text("a")), BODY), &expect()), None);
+    let long = "a".repeat(65);
+    for bad in [text(""), text("a b"), text(&long), int(1), Value::Null] {
+        let bytes = signed(&claims(bad.clone()), BODY);
+        assert_eq!(
+            refusal(&bytes, &expect()),
+            Some(Error::Malformed),
+            "{bad:?}"
+        );
+    }
+}
+
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../vectors/cose-signatures/short.json"
@@ -533,6 +594,16 @@ fn vectors() -> J {
             "data": b(&data()), "stream_header": b(&s.header), "body": b(&s.body)}),
         );
     }
+    let m = encode_short_message(&sign, KID, NONCE, &acting(PACKED), BODY);
+    cases.push(
+        json!({"id": "message_act_as", "form": "message", "content_type": PACKED, "act_as": "org_acme-1",
+        "data": b(BODY), "body": b(&m.body)}),
+    );
+    let s = encode_short_stream(&sign, KID, NONCE, &acting(PACKED), 32, Kind::Bytes, &data());
+    cases.push(
+        json!({"id": "stream_act_as", "form": "stream", "content_type": PACKED, "act_as": "org_acme-1",
+        "data": b(&data()), "stream_header": b(&s.header), "body": b(&s.body)}),
+    );
     json!({
         "note": "test-only keys, made up",
         "key": {"alg": "ed25519", "kid": hex::encode(KID), "public": hex::encode(key().public), "seed": hex::encode(SEED)},

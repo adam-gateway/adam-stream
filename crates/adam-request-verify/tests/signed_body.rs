@@ -420,3 +420,22 @@ async fn the_short_form_makes_the_same_checks() {
         }
     }
 }
+
+/// This verifier tells nobody which account a request names, so one that names an account never runs as the sender's own.
+#[tokio::test]
+async fn a_body_that_names_an_account_is_refused() {
+    let World { verifier, signer } = world(true).await;
+    let w = World {
+        verifier,
+        signer: signer.acting_for("acc-1"),
+    };
+    let exp = NOW + 60;
+    let message = w.signer.short_message(context(), PACKED, &data(100), exp);
+    let stream = w
+        .signer
+        .short_stream(context(), PACKED, &data(100), 32, exp);
+    for named in [message, stream] {
+        let got = decide_short(&w, &named, Some("a=1"), Some(CONTRACT)).await;
+        assert_eq!(got, Err(Reason::Malformed));
+    }
+}

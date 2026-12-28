@@ -23,6 +23,7 @@ pub struct Signer {
     /// The key id.
     pub kid: [u8; KID_LEN],
     rng: SystemRandom,
+    act_as: Option<String>,
 }
 
 enum Pair {
@@ -72,7 +73,12 @@ impl Signer {
             )
         };
         let kid = rand::<KID_LEN>(&rng);
-        Self { pair, kid, rng }
+        Self {
+            pair,
+            kid,
+            rng,
+            act_as: None,
+        }
     }
 
     /// A key from a PKCS#8 document (as the vectors' `*.key.pem` files hold, base64-decoded), with the `kid` it is known by.
@@ -90,7 +96,12 @@ impl Signer {
                     .expect("a P-256 key"),
             )
         };
-        Self { pair, kid, rng }
+        Self {
+            pair,
+            kid,
+            rng,
+            act_as: None,
+        }
     }
 
     fn public(&self) -> Vec<u8> {
@@ -339,8 +350,15 @@ impl Signer {
         }
     }
 
+    /// The same key, whose bodies in the short form name `account` as the one the sender acts for.
+    #[must_use]
+    pub fn acting_for(mut self, account: &str) -> Self {
+        self.act_as = Some(account.to_owned());
+        self
+    }
+
     fn short<'a>(
-        &self,
+        &'a self,
         context: adam_cose_stream::Context<'a>,
         inner_content_type: &'a str,
         exp: i64,
@@ -354,6 +372,7 @@ impl Signer {
             context,
             content_type: inner_content_type,
             exp,
+            act_as: self.act_as.as_deref(),
         }
     }
 

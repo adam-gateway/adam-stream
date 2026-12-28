@@ -148,8 +148,9 @@ impl StreamEncoder {
         assert!(chunk > 0, "a chunk holds at least one byte");
         let mut config = StreamConfig::new(chunk);
         config.kind = kind;
+        config.act_as = p.account().map(str::to_owned);
         let item0 = config.encode();
-        let prot = protected(&kid, &nonce, p.exp, p.content_type);
+        let prot = protected(&kid, &nonce, p.exp, p.content_type, None);
         let aad = external_aad(p.alg.cose(), &p.context, Some(&item0));
         let sig = sign(to_be_signed(&prot, &aad, &[])).await?;
         let item1 = cbor(&Value::Array(vec![

@@ -7,6 +7,9 @@
 //! - an 8-byte nonce, as a `Request-Signature` has;
 //! - the type of the signed bytes as a number ([`TYPES`]), or as text for a type with no number.
 //!
+//! A single message whose sender acts for an account has a fourth claim, `-11: act_as` (ADR-0005). A stream has it in item 0,
+//! like the long form. The verified configuration names it either way.
+//!
 //! The **external data** (`external_aad` of RFC 9052) is the deterministic CBOR array
 //! `[1, use, alg, audience, method, path, query or null, contract or null]`, and for a stream item 0's exact bytes as a ninth
 //! item. `use` is [`USE_MESSAGE`] or [`USE_STREAM`], which no other signature of the family has, so none can stand for
@@ -18,7 +21,7 @@
 use ciborium::Value;
 
 use crate::cbor::{as_int, bytes, encode, get, int, text};
-use crate::config::Keys;
+use crate::config::{Keys, is_account_id};
 use crate::decode::{Alg, KID_LEN};
 use crate::error::Error;
 
@@ -30,6 +33,8 @@ pub const USE_STREAM: i64 = 10;
 pub const SHORT_NONCE_LEN: usize = 8;
 /// The protected-header label of the claims (RFC 9597).
 pub(crate) const LABEL_CLAIMS: i64 = 15;
+/// The claim of a single message that names the account the sender acts for.
+const CLAIM_ACT_AS: i64 = -11;
 /// The longest type sent as text, bytes.
 const MAX_TYPE: usize = 255;
 
@@ -74,6 +79,19 @@ pub struct ShortParams<'a> {
     pub content_type: &'a str,
     /// Expiry, seconds.
     pub exp: i64,
+    /// The account the sender acts for ([`is_account_id`]); `None`: the sender acts for itself.
+    pub act_as: Option<&'a str>,
+}
+
+impl<'a> ShortParams<'a> {
+    /// The account, which must be an account id.
+    ///
+    /// # Panics
+    /// When it is not: a verifier would refuse the request.
+    pub(crate) fn account(&self) -> Option<&'a str> {
+        assert!(self.act_as.is_none_or(is_account_id), "an account id");
+        self.act_as
+    }
 }
 
 /// Whether `content_type` is [`PACKED`], in any case and with any parameters.
@@ -112,19 +130,17 @@ pub(crate) fn protected(
     nonce: &[u8; SHORT_NONCE_LEN],
     exp: i64,
     content_type: &str,
+    act_as: Option<&str>,
 ) -> Vec<u8> {
     let kind = TYPES
         .iter()
         .find(|(_, t)| *t == content_type)
         .map_or_else(|| text(content_type), |(n, _)| int(*n));
-    let claims = Value::Map(vec![
-        (int(4), int(exp)),
-        (int(7), bytes(nonce)),
-        (int(-6), kind),
-    ]);
+    let mut claims = vec![(int(4), int(exp)), (int(7), bytes(nonce)), (int(-6), kind)];
+    claims.extend(act_as.map(|account| (int(CLAIM_ACT_AS), text(account))));
     encode(&Value::Map(vec![
         (int(4), bytes(kid)),
-        (int(LABEL_CLAIMS), claims),
+        (int(LABEL_CLAIMS), Value::Map(claims)),
     ]))
     .expect("protected header")
 }
@@ -135,6 +151,7 @@ pub(crate) struct ShortClaims {
     pub exp: i64,
     pub nonce: Vec<u8>,
     pub content_type: ShortType,
+    pub act_as: Option<String>,
 }
 
 /// The type a short form names.
@@ -146,7 +163,7 @@ pub(crate) enum ShortType {
 }
 
 impl ShortClaims {
-    /// Structure only: exactly the labels `4`, `7` and `-6`, a nonce of its length, and a type in its one spelling.
+    /// Structure only: exactly the labels `4`, `7`, `-6` and, for an account, `-11`, a nonce of its length, and a type in its one spelling.
     pub(crate) fn parse(v: &Value) -> Result<Self, Error> {
         let Value::Map(entries) = v else {
             return Err(Error::Malformed);
@@ -156,7 +173,12 @@ impl ShortClaims {
         else {
             return Err(Error::Malformed);
         };
-        if entries.len() != 3 || nonce.len() != SHORT_NONCE_LEN {
+        let act_as = match get(v, CLAIM_ACT_AS) {
+            None => None,
+            Some(Value::Text(account)) if is_account_id(account) => Some(account.clone()),
+            Some(_) => return Err(Error::Malformed),
+        };
+        if entries.len() != 3 + usize::from(act_as.is_some()) || nonce.len() != SHORT_NONCE_LEN {
             return Err(Error::Malformed);
         }
         let content_type = match kind {
@@ -176,6 +198,7 @@ impl ShortClaims {
             exp,
             nonce: nonce.clone(),
             content_type,
+            act_as,
         })
     }
 
