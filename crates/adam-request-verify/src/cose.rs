@@ -179,7 +179,8 @@ pub fn connection_id(ticket: &[u8]) -> [u8; CONNECTION_ID_LEN] {
 pub const MAX_BINDING: usize = 1024;
 
 /// What a prompt envelope's `p` stands for (ADR-0034, "the bytes of `p`"): the deterministic CBOR array
-/// `[agent, content_sha256, msg, props_sha256, thread]`, which `p` is the SHA-256 of.
+/// `[agent, content_sha256, msg, props_sha256, thread]`, which `p` is the SHA-256 of. A prompt written for an account the
+/// person is a member of has that account's id as a sixth item (ADR-AG-0014); any other keeps the five, byte for byte.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
     /// The agent the message is for.
@@ -192,10 +193,24 @@ pub struct Binding {
     pub props_sha256: Vec<u8>,
     /// The thread id.
     pub thread: String,
+    /// The account the person signed for, when it is not their own. Whether they are a member of it is not checked here.
+    pub account: Option<String>,
+}
+
+/// The longest account id a binding names, in bytes.
+const MAX_ACCOUNT: usize = 64;
+
+/// Whether `value` is an account id as a binding carries it: 1 to 64 bytes of `A-Za-z0-9_-`.
+fn valid_account(value: &str) -> bool {
+    (1..=MAX_ACCOUNT).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 impl Binding {
-    /// Read `raw` strictly: deterministic CBOR, an array of five, three text strings and two 32-byte hashes, nothing else.
+    /// Read `raw` strictly: deterministic CBOR, an array of three text strings and two 32-byte hashes, and at most one
+    /// account id after them, nothing else.
     ///
     /// # Errors
     /// [`Reason::Malformed`] for each way it is not that.
@@ -212,9 +227,15 @@ impl Binding {
             Value::Text(msg),
             Value::Bytes(props_sha256),
             Value::Text(thread),
+            rest @ ..,
         ] = &a[..]
         else {
             return Err(Reason::Malformed);
+        };
+        let account = match rest {
+            [] => None,
+            [Value::Text(account)] if valid_account(account) => Some(account.clone()),
+            _ => return Err(Reason::Malformed),
         };
         if content_sha256.len() != 32 || props_sha256.len() != 32 {
             return Err(Reason::Malformed);
@@ -225,6 +246,7 @@ impl Binding {
             msg: msg.clone(),
             props_sha256: props_sha256.clone(),
             thread: thread.clone(),
+            account,
         })
     }
 }

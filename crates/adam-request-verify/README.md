@@ -8,7 +8,7 @@ Its home is this repository, beside the codec (`adam-cose-stream`): see
 |---|---|
 | `verify::Verifier` | the decision: `admit` for a request (`Request-Signature` for a call with no body, or a signed body: see [the signed body](#the-signed-body)), `admit_ws` for a WebSocket ticket, `prompt_record` for the key that signed a prompt envelope (purpose `prompt`, issuer class devices, an allowed kind, not denylisted; nothing claimed, since an envelope is reused until it expires) |
 | `verify::Identity` | what a passed request says: `sub`, `device`, `kind` (`agent`, `orchestrator`, ...), `kid`. A consumer refuses a `kind` it does not accept |
-| `cose::Binding`, `cose::USE_PROMPT` | the strict read of a prompt's binding `[agent, content_sha256, msg, props_sha256, thread]` and the envelope's use number |
+| `cose::Binding`, `cose::USE_PROMPT` | the strict read of a prompt's binding `[agent, content_sha256, msg, props_sha256, thread]`, with the account it is signed for as an optional sixth item, and the envelope's use number |
 | `record::open` | the identity provider's sealed record (`[record, seal]`), opened under one of its seal keys |
 | `ports` | `CredentialStore`, `ReplayStore` (its `denied` is a read of the two deny lists, with no claim), `RateStore`, `Clock`. A consumer implements the three stores |
 | `keys::KeyPrefixes` | the key names and the two prefixes, see [the prefixes](#the-prefixes) |

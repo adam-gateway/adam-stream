@@ -481,6 +481,30 @@ pub fn prompt_binding(
     .expect("binding")
 }
 
+/// [`prompt_binding`] of a prompt signed for `account`, its sixth item (ADR-AG-0014).
+///
+/// # Panics
+/// Never in practice.
+#[must_use]
+pub fn prompt_binding_for(
+    account: &str,
+    agent: &str,
+    content_sha256: &[u8],
+    msg: &str,
+    props_sha256: &[u8],
+    thread: &str,
+) -> Vec<u8> {
+    encode(&Value::Array(vec![
+        text(agent),
+        bytes(content_sha256),
+        text(msg),
+        bytes(props_sha256),
+        text(thread),
+        text(account),
+    ]))
+    .expect("binding")
+}
+
 /// Seal a record the way the identity provider does: `[record, signature over "cert-cache/1" || kid || record]`.
 ///
 /// # Panics
