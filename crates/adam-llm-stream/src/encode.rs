@@ -62,12 +62,14 @@ pub fn encode(item: &Item, out: &mut Vec<u8>) {
             output_tokens,
             cached_input_tokens,
             reasoning_output_tokens,
+            billing_id,
         } => {
             head(out, ARRAY, 2);
             uint(out, 2);
             let n = 3
                 + u64::from(cached_input_tokens.is_some())
-                + u64::from(reasoning_output_tokens.is_some());
+                + u64::from(reasoning_output_tokens.is_some())
+                + u64::from(billing_id.is_some());
             head(out, MAP, n);
             uint(out, 0);
             uint(out, stop.code());
@@ -82,6 +84,10 @@ pub fn encode(item: &Item, out: &mut Vec<u8>) {
             if let Some(reasoning) = reasoning_output_tokens {
                 uint(out, 4);
                 uint(out, *reasoning);
+            }
+            if let Some(id) = billing_id {
+                uint(out, 5);
+                text(out, id);
             }
         }
         Item::Reasoning(s) => {

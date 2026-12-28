@@ -175,6 +175,7 @@ fn item(value: Value) -> Result<Item, DecodeError> {
             output_tokens: uint(m, 2).ok_or(DecodeError::Malformed)?,
             cached_input_tokens: uint(m, 3),
             reasoning_output_tokens: uint(m, 4),
+            billing_id: string(m, 5),
         },
         (3, None) => match parts.get(1) {
             Some(Value::Text(s)) => Item::Reasoning(s.clone()),

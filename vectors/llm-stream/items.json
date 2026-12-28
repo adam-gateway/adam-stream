@@ -8,6 +8,8 @@
     {"name": "empty text", "item": {"kind": "text", "text": ""}, "hex": "60"},
     {"name": "trailer", "item": {"kind": "trailer", "stop": 0, "input": 7, "output": 3}, "hex": "8202a3000001070203"},
     {"name": "trailer with cached and reasoning counts, stopped by length", "item": {"kind": "trailer", "stop": 1, "input": 7, "output": 3, "cached": 4, "reasoning": 1}, "hex": "8202a500010107020303040401"},
+    {"name": "trailer with the id the call is billed under", "item": {"kind": "trailer", "stop": 0, "input": 7, "output": 3, "billing_id": "b1"}, "hex": "8202a400000107020305626231"},
+    {"name": "trailer with every count and the billing id", "item": {"kind": "trailer", "stop": 0, "input": 7, "output": 3, "cached": 4, "reasoning": 1, "billing_id": "b1"}, "hex": "8202a60000010702030304040105626231"},
     {"name": "reasoning", "item": {"kind": "reasoning", "text": "ab"}, "hex": "8203626162"},
     {"name": "tool call", "item": {"kind": "tool_call", "call_id": "c1", "name": "f", "arguments": "{}"}, "hex": "8204a30062633101616602627b7d"},
     {"name": "error, retryable", "item": {"kind": "error", "class": 1, "retryable": true, "message": "x"}, "hex": "8205a3000101f5026178"},

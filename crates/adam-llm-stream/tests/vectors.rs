@@ -41,6 +41,10 @@ fn item_of(v: &Value) -> Item {
             output_tokens: n(v, "output").expect("output"),
             cached_input_tokens: n(v, "cached"),
             reasoning_output_tokens: n(v, "reasoning"),
+            billing_id: v
+                .get("billing_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         },
         "reasoning" => Item::Reasoning(s(v, "text")),
         "tool_call" => Item::ToolCall {

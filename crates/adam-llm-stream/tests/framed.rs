@@ -18,6 +18,7 @@ fn stream() -> Vec<u8> {
             output_tokens: 2,
             cached_input_tokens: None,
             reasoning_output_tokens: None,
+            billing_id: None,
         },
     ] {
         encode(&item, &mut out);
