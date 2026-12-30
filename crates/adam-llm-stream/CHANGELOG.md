@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/adam-gateway/adam-stream/compare/adam-llm-stream-v0.4.0...adam-llm-stream-v0.5.0) (2026-12-30)
+
+
+### Features
+
+* **llm-stream:** the trailer carries the id a call is billed under (ADR-AG-0011) ([#42](https://github.com/adam-gateway/adam-stream/issues/42)) ([d46a29c](https://github.com/adam-gateway/adam-stream/commit/d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7))
+
 ## [0.4.0](https://github.com/vaam-apps/adam-stream/compare/adam-llm-stream-v0.3.3...adam-llm-stream-v0.4.0) (2026-12-04)
 
 
