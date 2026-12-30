@@ -54,7 +54,7 @@ Their values are on [their own page](pq-composite-signature.md).
   CI runs it in the `sast` job (`tools/ci/sast.sh`).
 - No test proves a TLS key exchange group here, because this repository opens no TLS connection. A consumer that does
   proves the group in its own tests (see the
-  [adam-beacon inventory](https://github.com/vaam-apps/adam-beacon/blob/main/docs/post-quantum-inventory.md)).
+  [adam-beacon inventory](https://github.com/adam-gateway/adam-beacon/blob/main/docs/post-quantum-inventory.md)).
 
 ## Third-party facts
 

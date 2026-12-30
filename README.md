@@ -18,9 +18,9 @@ Both keep their names on the wire (`another-stream`, `vnd.another.cose`). Only t
 Pin a full revision of this repository, one entry per crate:
 
 ```toml
-adam-llm-stream = { git = "https://github.com/vaam-apps/adam-stream", rev = "<sha>" }
-adam-cose-stream = { git = "https://github.com/vaam-apps/adam-stream", rev = "<sha>" }
-adam-request-verify = { git = "https://github.com/vaam-apps/adam-stream", rev = "<sha>" }
+adam-llm-stream = { git = "https://github.com/adam-gateway/adam-stream", rev = "<sha>" }
+adam-cose-stream = { git = "https://github.com/adam-gateway/adam-stream", rev = "<sha>" }
+adam-request-verify = { git = "https://github.com/adam-gateway/adam-stream", rev = "<sha>" }
 ```
 
 Nothing is published to crates.io. If you run `cargo deny`, allow this repository in `[sources] allow-git`.
