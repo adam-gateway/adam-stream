@@ -36,7 +36,7 @@ The intent of this PR is:
 
 ## 3a. Decisions and documentation
 
-See [how we work](https://github.com/vaam-apps/adam-stream/blob/main/docs/how-we-work.md).
+See [how we work](https://github.com/adam-gateway/adam-stream/blob/main/docs/how-we-work.md).
 
 - [ ] This PR follows the accepted ADRs it touches (the owner keeps them): [ADR-NNNN, ...]
 - [ ] It changes a decision, so it adds an ADR that supersedes the old one: [ADR-NNNN]
